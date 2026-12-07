@@ -126,6 +126,11 @@ either the issue's UUID or its human identifier (`BLA-123`).
     empty = any assignee.
   - `--created-by <user-id|me>` — creator user UUID, or `me` as
     above; empty = any creator.
+  - `--label <csv>` — comma-separated label names or UUIDs; matches
+    issues carrying ANY of them (server-side `labels` filter). A name
+    resolves case-insensitively against the team's labels, so it needs
+    `--team` alongside (an all-UUID value never resolves and works
+    workspace-wide); an unknown name errors listing the valid ones.
   - `--updated-since <ts>` — only issues updated since `ts`. Accepted
     forms (same as google calendar's timestamp flags): RFC3339
     (`2026-09-03T14:00:00Z`), naive RFC3339
@@ -139,15 +144,17 @@ Output: one row per issue. JSON/TOON fields: `id`, `identifier`,
 workflow-state kind: unstarted/started/completed/canceled),
 `assignee` (`{id, name}`), `creator` (`{id, name}` — omitted when
 null), `team` (`{id, name, key}`), `url`, `created_at`, `updated_at`,
-plus `started_at`, `completed_at`, `canceled_at` (each omitted when
-empty). Table columns: `identifier`, `title`, `state`, `assignee`,
-`team` (the team key), `updated_at` — reference cells render as
-display names.
+`labels` (a list of `{id, name, color}` — omitted when the issue has
+none), plus `started_at`, `completed_at`, `canceled_at` (each omitted
+when empty). Table columns: `identifier`, `title`, `state`, `labels`
+(comma-separated names), `assignee`, `team` (the team key),
+`updated_at` — reference cells render as display names.
 
 ```sh
 everything-cli linear issue list --format json
 everything-cli linear issue list --team 9c1e2f3a-... --format table
 everything-cli linear issue list --assignee me --updated-since -1d --format json
+everything-cli linear issue list --team 9c1e2f3a-... --label Bug --format table
 
 # change-detection pull: everything touched since a stored watermark
 everything-cli linear issue list --updated-since -7d --format json
@@ -158,21 +165,22 @@ everything-cli linear issue list --updated-since 2026-09-02T00:00:00Z --format j
 
 - `linear issue get <id>` — show one issue by UUID or human identifier
   (`BLA-123`). Same JSON fields as list (state with `type`, `creator`,
-  `started_at`, `completed_at`, `canceled_at` included, with the same
-  omit-when-null/empty semantics), plus the detail fields: `parent`
-  (`{id, identifier, title}` — omitted when the issue has no parent),
-  `children` (a list of the same compact `{id, identifier, title}`
-  shape — omitted when there are none), `priority` (Linear's 0-4
-  number, always present), `priority_label` (e.g. `Urgent`, `High` —
+  `labels`, `started_at`, `completed_at`, `canceled_at` included, with
+  the same omit-when-null/empty semantics), plus the detail fields:
+  `parent` (`{id, identifier, title}` — omitted when the issue has no
+  parent), `children` (a list of the same compact `{id, identifier,
+  title}` shape — omitted when there are none), `priority` (Linear's
+  0-4 number, always present), `priority_label` (e.g. `Urgent`, `High` —
   omitted when the priority is 0), `due_date` (`YYYY-MM-DD`, omitted
   when unset), `estimate` (points, omitted when unset), `cycle` (`{id,
   name}` — omitted when the issue is in no cycle), and `milestone`
   (`{id, name}` — omitted when unset). The table column set grows to
-  `id`, `identifier`, `title`, `description`, `state`, `assignee`,
-  `creator`, `started_at`, `completed_at`, `canceled_at`, `parent`
-  (the parent's identifier), `children` (comma-separated child
-  identifiers), `priority`, `due_date`, `estimate`, `cycle`,
-  `milestone`, `team`, `url`, `created_at`, `updated_at`.
+  `id`, `identifier`, `title`, `description`, `state`, `labels`
+  (comma-separated names), `assignee`, `creator`, `started_at`,
+  `completed_at`, `canceled_at`, `parent` (the parent's identifier),
+  `children` (comma-separated child identifiers), `priority`,
+  `due_date`, `estimate`, `cycle`, `milestone`, `team`, `url`,
+  `created_at`, `updated_at`.
 
 ```sh
 everything-cli linear issue get BLA-123 --format json
@@ -205,10 +213,11 @@ everything-cli linear issue get 8b9c0d1e-... --format table
   errors listing the team's valid state names. With no `--state`, the
   issue lands in the team's first Backlog state (or Triage, if the team
   has it enabled). Echoes the created issue with the `issue get` field
-  set — state with its `type`, `creator`, `started_at`, `completed_at`,
-  `canceled_at`, plus the detail fields (`parent`, `children`,
-  `priority`, `priority_label`, `due_date`, `estimate`, `cycle`,
-  `milestone`) — capture `identifier` and `url` from the JSON.
+  set — state with its `type`, `creator`, `labels` (so `--labels`
+  landing is verifiable straight from the echo), `started_at`,
+  `completed_at`, `canceled_at`, plus the detail fields (`parent`,
+  `children`, `priority`, `priority_label`, `due_date`, `estimate`,
+  `cycle`, `milestone`) — capture `identifier` and `url` from the JSON.
 
 ```sh
 everything-cli linear issue create --team 9c1e2f3a-... --title "Fix login redirect"

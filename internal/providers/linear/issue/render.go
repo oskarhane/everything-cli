@@ -41,6 +41,13 @@ type issueRefView struct {
 	Title      string `json:"title"`
 }
 
+// labelView is the rendered shape of one of an issue's labels.
+type labelView struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
 // issueView is the rendered shape of an issue: output field names are
 // snake_case per the casing rule.
 type issueView struct {
@@ -60,6 +67,7 @@ type issueView struct {
 	CanceledAt    string         `json:"canceled_at,omitempty"`
 	Parent        *issueRefView  `json:"parent,omitempty"`
 	Children      []issueRefView `json:"children,omitempty"`
+	Labels        []labelView    `json:"labels,omitempty"`
 	Priority      int            `json:"priority"`
 	PriorityLabel string         `json:"priority_label,omitempty"`
 	DueDate       string         `json:"due_date,omitempty"`
@@ -69,10 +77,10 @@ type issueView struct {
 }
 
 // listFields are the table columns of issue list.
-var listFields = []string{"identifier", "title", "state", "assignee", "team", "updated_at"}
+var listFields = []string{"identifier", "title", "state", "labels", "assignee", "team", "updated_at"}
 
 // detailFields are the table columns of issue get and the mutation echoes.
-var detailFields = []string{"id", "identifier", "title", "description", "state", "assignee", "creator", "started_at", "completed_at", "canceled_at", "parent", "children", "priority", "due_date", "estimate", "cycle", "milestone", "team", "url", "created_at", "updated_at"}
+var detailFields = []string{"id", "identifier", "title", "description", "state", "labels", "assignee", "creator", "started_at", "completed_at", "canceled_at", "parent", "children", "priority", "due_date", "estimate", "cycle", "milestone", "team", "url", "created_at", "updated_at"}
 
 // toView maps the wire issue to its rendered shape.
 func toView(i *service.Issue) issueView {
@@ -107,6 +115,12 @@ func toView(i *service.Issue) issueView {
 		v.Children = make([]issueRefView, 0, len(i.Children))
 		for _, c := range i.Children {
 			v.Children = append(v.Children, issueRefView{ID: c.ID, Identifier: c.Identifier, Title: c.Title})
+		}
+	}
+	if len(i.Labels) > 0 {
+		v.Labels = make([]labelView, 0, len(i.Labels))
+		for _, l := range i.Labels {
+			v.Labels = append(v.Labels, labelView{ID: l.ID, Name: l.Name, Color: l.Color})
 		}
 	}
 	v.Priority = i.Priority
@@ -163,6 +177,16 @@ func childrenIdentifiers(children []issueRefView) string {
 		ids = append(ids, c.Identifier)
 	}
 	return strings.Join(ids, ", ")
+}
+
+// labelNames renders labels as a comma-separated name list ("Bug,
+// Regression").
+func labelNames(labels []labelView) string {
+	names := make([]string, 0, len(labels))
+	for _, l := range labels {
+		names = append(names, l.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // priorityCell renders the priority for table cells: the label when the API
@@ -249,6 +273,13 @@ func jsonRow(v issueView) map[string]any {
 		}
 		row["children"] = children
 	}
+	if len(v.Labels) > 0 {
+		labels := make([]map[string]any, 0, len(v.Labels))
+		for _, l := range v.Labels {
+			labels = append(labels, map[string]any{"id": l.ID, "name": l.Name, "color": l.Color})
+		}
+		row["labels"] = labels
+	}
 	if v.Cycle != nil {
 		row["cycle"] = map[string]any{"id": v.Cycle.ID, "name": v.Cycle.Name}
 	}
@@ -277,6 +308,7 @@ func tableRow(v issueView) map[string]any {
 		"canceled_at":  v.CanceledAt,
 		"parent":       parentIdentifier(v.Parent),
 		"children":     childrenIdentifiers(v.Children),
+		"labels":       labelNames(v.Labels),
 		"priority":     priorityCell(v),
 		"due_date":     v.DueDate,
 		"estimate":     estimateCell(v.Estimate),

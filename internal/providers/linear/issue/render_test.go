@@ -105,11 +105,59 @@ func TestTableRowNewFields(t *testing.T) {
 // TestFieldSlices pins the table column lists: listFields byte-identical,
 // detailFields carrying the four new names.
 func TestFieldSlices(t *testing.T) {
-	assert.Equal(t, []string{"identifier", "title", "state", "assignee", "team", "updated_at"}, listFields)
+	assert.Equal(t, []string{"identifier", "title", "state", "labels", "assignee", "team", "updated_at"}, listFields)
 
-	for _, name := range []string{"creator", "started_at", "completed_at", "canceled_at"} {
+	for _, name := range []string{"creator", "started_at", "completed_at", "canceled_at", "labels"} {
 		assert.Contains(t, detailFields, name)
 	}
+}
+
+// TestToViewLabels checks toView maps the issue's labels onto the rendered
+// shape, leaving them absent on sparse issues.
+func TestToViewLabels(t *testing.T) {
+	t.Run("full seed", func(t *testing.T) {
+		v := toView(ptr(seedIssue()))
+		require.Equal(t, []labelView{
+			{ID: "label_1", Name: "Bug", Color: "#ff0000"},
+			{ID: "label_2", Name: "Feature", Color: "#00ff00"},
+		}, v.Labels)
+	})
+
+	t.Run("sparse issue", func(t *testing.T) {
+		v := toView(&service.Issue{ID: "issue_2", Identifier: "ENG-2", Title: "Sparse"})
+		assert.Empty(t, v.Labels)
+	})
+}
+
+// TestJSONRowLabels checks the JSON/TOON row carries labels as {id, name,
+// color} objects and omits the key entirely when there are none.
+func TestJSONRowLabels(t *testing.T) {
+	t.Run("full seed", func(t *testing.T) {
+		row := jsonRow(toView(ptr(seedIssue())))
+		assert.Equal(t, []map[string]any{
+			{"id": "label_1", "name": "Bug", "color": "#ff0000"},
+			{"id": "label_2", "name": "Feature", "color": "#00ff00"},
+		}, row["labels"])
+	})
+
+	t.Run("sparse issue", func(t *testing.T) {
+		row := jsonRow(toView(&service.Issue{ID: "issue_2", Identifier: "ENG-2", Title: "Sparse"}))
+		assert.NotContains(t, row, "labels")
+	})
+}
+
+// TestTableRowLabels checks the flattened table row renders labels as a
+// comma-separated name list.
+func TestTableRowLabels(t *testing.T) {
+	t.Run("full seed", func(t *testing.T) {
+		row := tableRow(toView(ptr(seedIssue())))
+		assert.Equal(t, "Bug, Feature", row["labels"])
+	})
+
+	t.Run("sparse issue", func(t *testing.T) {
+		row := tableRow(toView(&service.Issue{ID: "issue_2", Identifier: "ENG-2", Title: "Sparse"}))
+		assert.Empty(t, row["labels"])
+	})
 }
 
 // detailIssue returns seedIssue with every detail-only field populated.
@@ -232,7 +280,7 @@ func TestTableRowDetailFields(t *testing.T) {
 
 // TestDetailFieldSlices pins the detail-only table columns.
 func TestDetailFieldSlices(t *testing.T) {
-	for _, name := range []string{"parent", "children", "priority", "due_date", "estimate", "cycle", "milestone"} {
+	for _, name := range []string{"parent", "children", "labels", "priority", "due_date", "estimate", "cycle", "milestone"} {
 		assert.Contains(t, detailFields, name)
 	}
 }

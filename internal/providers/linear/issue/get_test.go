@@ -20,6 +20,10 @@ func TestGetJSON(t *testing.T) {
 	require.Equal(t, "Fix login redirect", m["title"])
 	require.Equal(t, "https://linear.app/x/issue/ENG-1", m["url"])
 	require.Contains(t, m, "created_at")
+	require.Equal(t, []any{
+		map[string]any{"id": "label_1", "name": "Bug", "color": "#ff0000"},
+		map[string]any{"id": "label_2", "name": "Feature", "color": "#00ff00"},
+	}, m["labels"])
 }
 
 // TestGetDetailFieldsJSON checks the get leaf surfaces the detail-only
@@ -66,11 +70,12 @@ func TestGetDetailFieldsTable(t *testing.T) {
 	svc := &fakeService{issues: []service.Issue{detailIssue()}}
 	out := cmdtest.RunCmd(t, newLeafCmd(newGetCmd, svc, "table"), "ENG-1")
 
-	for _, header := range []string{"PARENT", "CHILDREN", "PRIORITY", "DUE_DATE", "ESTIMATE", "CYCLE", "MILESTONE"} {
+	for _, header := range []string{"PARENT", "CHILDREN", "LABELS", "PRIORITY", "DUE_DATE", "ESTIMATE", "CYCLE", "MILESTONE"} {
 		require.Contains(t, out, header)
 	}
 	require.Contains(t, out, "ENG-0")
 	require.Contains(t, out, "ENG-2, ENG-3")
+	require.Contains(t, out, "Bug, Feature")
 	require.Contains(t, out, "High")
 	require.Contains(t, out, "2026-09-30")
 	require.Contains(t, out, "Cycle 12")

@@ -33,7 +33,8 @@ type IssueRef struct {
 // null decodes to the zero value (nil refs, empty timestamps). The detail
 // fields (children, priority, due date, estimate, cycle, milestone) are only
 // populated by the wide issueDetailFields selection (GetIssue and the issue
-// mutations); list payloads leave them zero.
+// mutations); list payloads leave them zero. Labels ride the shared field
+// set, so every payload (list, search, get, mutation echo) carries them.
 type Issue struct {
 	ID            string     `json:"id"`
 	Identifier    string     `json:"identifier"`
@@ -51,6 +52,7 @@ type Issue struct {
 	CanceledAt    string     `json:"canceledAt"`
 	Parent        *IssueRef  `json:"parent"`
 	Children      []IssueRef `json:"-"`
+	Labels        []Label    `json:"-"`
 	Priority      int        `json:"priority"`
 	PriorityLabel string     `json:"priorityLabel"`
 	DueDate       string     `json:"dueDate"`
@@ -59,8 +61,9 @@ type Issue struct {
 	Milestone     *NamedRef  `json:"projectMilestone"`
 }
 
-// UnmarshalJSON flattens the children Relay connection (`children { nodes }`)
-// into the flat Children slice; every other field decodes by tag.
+// UnmarshalJSON flattens the children and labels Relay connections
+// (`children { nodes }`, `labels { nodes }`) into the flat Children/Labels
+// slices; every other field decodes by tag.
 func (i *Issue) UnmarshalJSON(data []byte) error {
 	type plain Issue
 	var wire struct {
@@ -68,22 +71,29 @@ func (i *Issue) UnmarshalJSON(data []byte) error {
 		Children struct {
 			Nodes []IssueRef `json:"nodes"`
 		} `json:"children"`
+		Labels struct {
+			Nodes []Label `json:"nodes"`
+		} `json:"labels"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
 	*i = Issue(wire.plain)
 	i.Children = wire.Children.Nodes
+	i.Labels = wire.Labels.Nodes
 	return nil
 }
 
 // IssueFilter narrows a ListIssues call. Every field is optional; set
 // fields compose into a single GraphQL filter object. UpdatedSince is a
-// pre-parsed RFC3339 timestamp compared against updatedAt.
+// pre-parsed RFC3339 timestamp compared against updatedAt. LabelIDs matches
+// issues carrying at least one of the given label UUIDs (Linear's implicit
+// some semantics on the labels collection filter).
 type IssueFilter struct {
 	TeamID       string
 	AssigneeID   string
 	CreatorID    string
+	LabelIDs     []string
 	UpdatedSince string
 }
 
@@ -105,6 +115,14 @@ func (f IssueFilter) filterMap() map[string]any {
 	idEq("team", f.TeamID)
 	idEq("assignee", f.AssigneeID)
 	idEq("creator", f.CreatorID)
+	if len(f.LabelIDs) > 0 {
+		if m == nil {
+			m = map[string]any{}
+		}
+		// Direct field access on the labels collection filter is Linear's
+		// implicit some: issues carrying at least one of the ids match.
+		m["labels"] = map[string]any{"id": map[string]any{"in": f.LabelIDs}}
+	}
 	if f.UpdatedSince != "" {
 		if m == nil {
 			m = map[string]any{}
@@ -165,11 +183,12 @@ type UpdateIssueInput struct {
 }
 
 // issueFields is the shared selection set under every issue query; list and
-// search payloads select it as-is.
+// search payloads select it as-is. Labels are shared so every payload —
+// including the create/update echo — can answer "did the labels land?".
 const issueFields = `id identifier title description url createdAt updatedAt
 	startedAt completedAt canceledAt
 	state { id name type } assignee { id name } creator { id name } team { id name key }
-	parent { id identifier title }`
+	parent { id identifier title } labels { nodes { id name color } }`
 
 // issueDetailFields is the wide selection set of GetIssue and the issue
 // mutations: the shared fields plus the detail-only fields (children,
