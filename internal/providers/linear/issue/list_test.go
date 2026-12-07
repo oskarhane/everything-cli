@@ -47,10 +47,18 @@ func unusedViewerSvc() service.Dialer[service.ViewerService] {
 	}
 }
 
-// newListTestCmd builds the list leaf directly: newListCmd takes both the
-// issue dialer and the viewer dialer, which newLeafCmd does not carry.
+// unusedLabelSvc fails the run if the leaf dials the label service when no
+// flag asks for a name lookup.
+func unusedLabelSvc() service.Dialer[service.LabelService] {
+	return func(context.Context) (service.LabelService, error) {
+		return nil, fmt.Errorf("label service dialed but no flag asked for a label name")
+	}
+}
+
+// newListTestCmd builds the list leaf directly: newListCmd takes the issue,
+// viewer, and label dialers, which newLeafCmd does not carry.
 func newListTestCmd(svc *fakeService, viewerSvc service.Dialer[service.ViewerService], format string) *cobra.Command {
-	return newListCmd(cmdtest.NewTestConfig(format), fakeNewSvc(svc), viewerSvc)
+	return newListCmd(cmdtest.NewTestConfig(format), fakeNewSvc(svc), viewerSvc, unusedLabelSvc())
 }
 
 // pinNow pins the clock seam for one test.
@@ -76,6 +84,10 @@ func TestListJSON(t *testing.T) {
 	state, ok := m["state"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "In Progress", state["name"])
+	require.Equal(t, []any{
+		map[string]any{"id": "label_1", "name": "Bug", "color": "#ff0000"},
+		map[string]any{"id": "label_2", "name": "Feature", "color": "#00ff00"},
+	}, m["labels"])
 	require.Equal(t, service.IssueFilter{}, svc.listFilter)
 }
 
@@ -85,9 +97,11 @@ func TestListTable(t *testing.T) {
 
 	// go-pretty StyleLight upper-cases header cells.
 	require.Contains(t, out, "IDENTIFIER")
+	require.Contains(t, out, "LABELS")
 	require.Contains(t, out, "UPDATED_AT")
 	require.Contains(t, out, "ENG-1")
 	require.Contains(t, out, "In Progress")
+	require.Contains(t, out, "Bug, Feature")
 }
 
 func TestListToon(t *testing.T) {
@@ -120,6 +134,11 @@ func TestListFilterFlags(t *testing.T) {
 			filter: service.IssueFilter{CreatorID: "user_2"},
 		},
 		{
+			name:   "label uuid",
+			args:   []string{"--label", stateUUID},
+			filter: service.IssueFilter{LabelIDs: []string{stateUUID}},
+		},
+		{
 			name: "all composed",
 			args: []string{"--team", "team_1", "--assignee", "user_1", "--created-by", "user_2"},
 			filter: service.IssueFilter{
@@ -138,13 +157,57 @@ func TestListFilterFlags(t *testing.T) {
 	}
 }
 
+// TestListLabelNameResolvesWithinTeam pins that a --label name resolves
+// against the team named by --team and lands in the server-side filter.
+func TestListLabelNameResolvesWithinTeam(t *testing.T) {
+	svc := &fakeService{issues: []service.Issue{seedIssue()}}
+	wf := &writeFakes{labels: seedLabels()}
+	cmd := newListCmd(cmdtest.NewTestConfig("json"), fakeNewSvc(svc), unusedViewerSvc(), fakeNewLabelSvc(wf))
+
+	cmdtest.RunCmd(t, cmd, "--team", "team_1", "--label", "bug, "+stateUUID)
+
+	require.Equal(t, "team_1", wf.listLabelsTeam)
+	require.Equal(t, service.IssueFilter{TeamID: "team_1", LabelIDs: []string{"label_1", stateUUID}}, svc.listFilter)
+}
+
+// TestListLabelNameNeedsTeam pins the fail-fast path: a label name without
+// --team errors before any service is dialed.
+func TestListLabelNameNeedsTeam(t *testing.T) {
+	svc := &fakeService{issues: []service.Issue{seedIssue()}}
+	dialed := false
+	newSvc := func(context.Context) (service.IssueService, error) {
+		dialed = true
+		return svc, nil
+	}
+	wf := &writeFakes{labels: seedLabels()}
+	cmd := newListCmd(cmdtest.NewTestConfig("json"), newSvc, unusedViewerSvc(), fakeNewLabelSvc(wf))
+
+	_, err := cmdtest.RunCmdErr(t, cmd, "--label", "Bug")
+
+	require.ErrorContains(t, err, "--label by name needs --team")
+	require.False(t, dialed, "the needs-team error must return before any IssueService call")
+	require.Empty(t, wf.listLabelsTeam, "no label lookup either")
+}
+
+// TestListUnknownLabelErrors surfaces the resolver's unknown-name error
+// through the list leaf.
+func TestListUnknownLabelErrors(t *testing.T) {
+	svc := &fakeService{issues: []service.Issue{seedIssue()}}
+	wf := &writeFakes{labels: seedLabels()}
+	cmd := newListCmd(cmdtest.NewTestConfig("json"), fakeNewSvc(svc), unusedViewerSvc(), fakeNewLabelSvc(wf))
+
+	_, err := cmdtest.RunCmdErr(t, cmd, "--team", "team_1", "--label", "Nope")
+
+	require.ErrorContains(t, err, `unknown label "Nope"`)
+}
+
 // TestListMeResolvesOnce pins the me resolution: with both user flags set
 // to me in one run, GetViewer is called exactly once and both filter
 // fields carry the viewer's ID.
 func TestListMeResolvesOnce(t *testing.T) {
 	viewer := &fakeViewer{viewer: service.Viewer{ID: "user_9", Name: "Ada", Email: "ada@example.com"}}
 	svc := &fakeService{issues: []service.Issue{seedIssue()}}
-	cmd := newListCmd(cmdtest.NewTestConfig("json"), fakeNewSvc(svc), fakeViewerSvc(viewer))
+	cmd := newListCmd(cmdtest.NewTestConfig("json"), fakeNewSvc(svc), fakeViewerSvc(viewer), unusedLabelSvc())
 
 	cmdtest.RunCmd(t, cmd, "--assignee", "me", "--created-by", "me")
 
@@ -157,7 +220,7 @@ func TestListMeResolvesOnce(t *testing.T) {
 func TestListMeMixedWithUUID(t *testing.T) {
 	viewer := &fakeViewer{viewer: service.Viewer{ID: "user_9", Name: "Ada", Email: "ada@example.com"}}
 	svc := &fakeService{issues: []service.Issue{seedIssue()}}
-	cmd := newListCmd(cmdtest.NewTestConfig("json"), fakeNewSvc(svc), fakeViewerSvc(viewer))
+	cmd := newListCmd(cmdtest.NewTestConfig("json"), fakeNewSvc(svc), fakeViewerSvc(viewer), unusedLabelSvc())
 
 	cmdtest.RunCmd(t, cmd, "--assignee", "user_1", "--created-by", "me")
 
@@ -196,7 +259,7 @@ func TestListUpdatedSinceInvalid(t *testing.T) {
 		dialed = true
 		return svc, nil
 	}
-	cmd := newListCmd(cmdtest.NewTestConfig("json"), newSvc, unusedViewerSvc())
+	cmd := newListCmd(cmdtest.NewTestConfig("json"), newSvc, unusedViewerSvc(), unusedLabelSvc())
 
 	_, err := cmdtest.RunCmdErr(t, cmd, "--updated-since", "nonsense")
 
@@ -233,7 +296,7 @@ func TestListPaginatesThroughTheLeaf(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	cfg := cmdtest.NewTestConfig("json")
-	out := cmdtest.RunCmd(t, newListCmd(cfg, serverSvc(srv), unusedViewerSvc()))
+	out := cmdtest.RunCmd(t, newListCmd(cfg, serverSvc(srv), unusedViewerSvc(), unusedLabelSvc()))
 
 	got := cmdtest.DecodeJSON(t, out)
 	arr, ok := got.([]any)

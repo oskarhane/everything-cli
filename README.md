@@ -321,9 +321,9 @@ everything-cli linear label list --team 9c1e2f3a-...         # a team's issue la
 everything-cli linear file download https://uploads.linear.app/<uuid> [--out screenshot.png]   # private file storage, via the acting account
 
 everything-cli linear issue list [--team 9c1e2f3a-...] [--assignee <uuid|me>] \
-    [--created-by <uuid|me>] [--updated-since -7d]       # one server-side filter; empty = workspace-wide
+    [--created-by <uuid|me>] [--label "Bug|<uuid>|csv"] [--updated-since -7d]   # one server-side filter; empty = workspace-wide; --label names need --team
 everything-cli linear issue search --query "login redirect"  # full-text over titles, descriptions, comments
-everything-cli linear issue get BLA-123                    # incl. parent/children, priority, due_date, estimate, cycle, milestone
+everything-cli linear issue get BLA-123                    # incl. labels, parent/children, priority, due_date, estimate, cycle, milestone
 everything-cli linear issue comments BLA-123
 everything-cli linear issue comment create BLA-123 --body "Looking into this now" [--parent <comment-id>]
 everything-cli linear issue attachment list BLA-123

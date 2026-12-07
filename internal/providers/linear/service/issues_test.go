@@ -161,6 +161,10 @@ func TestGetIssueSelectsDetailFields(t *testing.T) {
 		node["children"] = conn([]any{
 			map[string]any{"id": "issue_2", "identifier": "ENG-2", "title": "Sub task"},
 		}, false, "")
+		node["labels"] = conn([]any{
+			map[string]any{"id": "label_1", "name": "Bug", "color": "#ff0000"},
+			map[string]any{"id": "label_2", "name": "Feature", "color": "#00ff00"},
+		}, false, "")
 		node["priority"] = 2
 		node["priorityLabel"] = "High"
 		node["dueDate"] = "2026-10-01"
@@ -177,12 +181,17 @@ func TestGetIssueSelectsDetailFields(t *testing.T) {
 	query := (*calls)[0].Query
 	require.Contains(t, query, "parent { id identifier title }")
 	require.Contains(t, query, "children { nodes { id identifier title } }")
+	require.Contains(t, query, "labels { nodes { id name color } }")
 	require.Contains(t, query, "priority priorityLabel dueDate estimate")
 	require.Contains(t, query, "cycle { id name } projectMilestone { id name }")
 
 	require.Equal(t, "ENG-0", issue.Parent.Identifier)
 	require.Len(t, issue.Children, 1)
 	require.Equal(t, "Sub task", issue.Children[0].Title)
+	require.Equal(t, []Label{
+		{ID: "label_1", Name: "Bug", Color: "#ff0000"},
+		{ID: "label_2", Name: "Feature", Color: "#00ff00"},
+	}, issue.Labels)
 	require.Equal(t, 2, issue.Priority)
 	require.Equal(t, "High", issue.PriorityLabel)
 	require.Equal(t, "2026-10-01", issue.DueDate)
@@ -252,10 +261,11 @@ func TestIssueMutationsSelectDetailFields(t *testing.T) {
 	}
 }
 
-// TestLeanFieldSetsKeepParentOnly asserts the shared issueFields selection
-// gained parent but stays lean: list payloads must not select the
-// detail-only fields.
-func TestLeanFieldSetsKeepParentOnly(t *testing.T) {
+// TestLeanFieldSetsKeepParentLabelsOnly asserts the shared issueFields
+// selection carries parent and labels (labels ride every payload so the
+// create/update echo can verify them) but stays lean: list payloads must
+// not select the detail-only fields.
+func TestLeanFieldSetsKeepParentLabelsOnly(t *testing.T) {
 	srv, calls := mockGraphQL(t, func(gqlCall) any {
 		return map[string]any{"issues": conn([]any{
 			issueNode("issue_1", "ENG-1", "First"),
@@ -268,6 +278,7 @@ func TestLeanFieldSetsKeepParentOnly(t *testing.T) {
 
 	query := (*calls)[0].Query
 	require.Contains(t, query, "parent { id identifier title }")
+	require.Contains(t, query, "labels { nodes { id name color } }")
 	require.NotContains(t, query, "children")
 	require.NotContains(t, query, "priorityLabel")
 	require.NotContains(t, query, "projectMilestone")

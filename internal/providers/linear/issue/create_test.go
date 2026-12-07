@@ -95,6 +95,23 @@ func TestCreateResolvesLabelsByName(t *testing.T) {
 	require.Equal(t, []string{"label_1", stateUUID}, svc.created.LabelIDs)
 }
 
+// TestCreateEchoesLabels pins the create echo answers "did the labels
+// land?": the returned issue's labels render in JSON and table output.
+func TestCreateEchoesLabels(t *testing.T) {
+	svc := &fakeService{}
+	wf := &writeFakes{labels: seedLabels()}
+
+	out := cmdtest.RunCmd(t, newWriteLeafCmd(newCreateCmd, svc, wf, "json"),
+		"--team", "team_1", "--title", "Fix login redirect", "--labels", "Bug, Feature")
+
+	m, ok := cmdtest.DecodeJSON(t, out).(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, []any{
+		map[string]any{"id": "label_1", "name": "Bug", "color": "#ff0000"},
+		map[string]any{"id": "label_2", "name": "Feature", "color": "#00ff00"},
+	}, m["labels"])
+}
+
 func TestCreateUnknownLabelErrors(t *testing.T) {
 	svc := &fakeService{}
 	wf := &writeFakes{labels: seedLabels()}

@@ -143,6 +143,10 @@ func seedIssue() service.Issue {
 		CreatedAt:   "2026-08-01T10:00:00.000Z",
 		UpdatedAt:   "2026-08-02T10:00:00.000Z",
 		StartedAt:   "2026-08-01T11:00:00.000Z",
+		Labels: []service.Label{
+			{ID: "label_1", Name: "Bug", Color: "#ff0000"},
+			{ID: "label_2", Name: "Feature", Color: "#00ff00"},
+		},
 	}
 }
 

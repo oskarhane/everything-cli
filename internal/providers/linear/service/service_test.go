@@ -98,6 +98,7 @@ func issueNode(id, identifier, title string) map[string]any {
 		"assignee": map[string]any{"id": "user_1", "name": "Ada"},
 		"creator":  map[string]any{"id": "user_2", "name": "Grace"},
 		"team":     map[string]any{"id": "team_1", "name": "Engineering", "key": "ENG"},
+		"labels":   conn([]any{map[string]any{"id": "label_1", "name": "Bug", "color": "#ff0000"}}, false, ""),
 	}
 }
 
@@ -137,6 +138,8 @@ func TestListIssuesFollowsCursorAcrossTwoPages(t *testing.T) {
 	require.Equal(t, "2026-08-01T11:00:00.000Z", issues[0].StartedAt)
 	require.Equal(t, "", issues[0].CompletedAt)
 	require.Equal(t, "", issues[0].CanceledAt)
+	// The labels connection flattens into the flat Labels slice.
+	require.Equal(t, []Label{{ID: "label_1", Name: "Bug", Color: "#ff0000"}}, issues[0].Labels)
 
 	// Two requests: the second follows pageInfo.endCursor, and both carry
 	// the raw API key (no Bearer prefix).
@@ -165,6 +168,13 @@ func TestListIssuesFilterVariable(t *testing.T) {
 			name:   "team only",
 			filter: IssueFilter{TeamID: "team_1"},
 			want:   map[string]any{"team": eq("team_1")},
+		},
+		{
+			name:   "labels match any of the ids",
+			filter: IssueFilter{LabelIDs: []string{"label_1", "label_2"}},
+			want: map[string]any{"labels": map[string]any{
+				"id": map[string]any{"in": []any{"label_1", "label_2"}},
+			}},
 		},
 		{
 			name:   "assignee and updated since",

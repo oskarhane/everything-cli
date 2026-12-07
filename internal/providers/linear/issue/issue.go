@@ -36,7 +36,7 @@ func NewCmd(cfg *app.Config, d Dialers) *cobra.Command {
 		Use:   "issue",
 		Short: "Manage Linear issues",
 	}
-	cmd.AddCommand(newListCmd(cfg, d.Issue, d.Viewer))
+	cmd.AddCommand(newListCmd(cfg, d.Issue, d.Viewer, d.Label))
 	cmd.AddCommand(newGetCmd(cfg, d.Issue))
 	cmd.AddCommand(newCreateCmd(cfg, d.Issue, d.State, d.Label, d.Cycle, d.Milestone))
 	cmd.AddCommand(newUpdateCmd(cfg, d.Issue, d.State, d.Label, d.Cycle, d.Milestone))

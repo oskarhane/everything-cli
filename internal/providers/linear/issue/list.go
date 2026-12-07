@@ -17,11 +17,12 @@ import (
 var nowFunc = time.Now
 
 // newListCmd returns `linear issue list`: issues, most recently updated
-// first, optionally scoped by team, assignee, creator, or update time.
-func newListCmd(cfg *app.Config, newSvc service.Dialer[service.IssueService], viewerSvc service.Dialer[service.ViewerService]) *cobra.Command {
+// first, optionally scoped by team, assignee, creator, label, or update
+// time.
+func newListCmd(cfg *app.Config, newSvc service.Dialer[service.IssueService], viewerSvc service.Dialer[service.ViewerService], newLabel service.Dialer[service.LabelService]) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List Linear issues, optionally scoped by team, assignee, creator, or update time",
+		Short: "List Linear issues, optionally scoped by team, assignee, creator, label, or update time",
 		Example: `# List workspace issues as JSON
 everything-cli linear issue list --format json
 
@@ -29,10 +30,13 @@ everything-cli linear issue list --format json
 everything-cli linear issue list --team 9c1e2f3a-... --format table
 
 # Issues assigned to you, changed since yesterday
-everything-cli linear issue list --assignee me --updated-since -1d --format json`,
+everything-cli linear issue list --assignee me --updated-since -1d --format json
+
+# Issues carrying a label (names resolve within --team)
+everything-cli linear issue list --team 9c1e2f3a-... --label Bug --format table`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			filter, err := listFilter(cmd, viewerSvc)
+			filter, err := listFilter(cmd, viewerSvc, newLabel)
 			if err != nil {
 				return err
 			}
@@ -52,6 +56,7 @@ everything-cli linear issue list --assignee me --updated-since -1d --format json
 	f.String("team", "", "Team ID to scope the listing (empty = workspace-wide)")
 	f.String("assignee", "", "Assignee user ID, or me for the current account (empty = any)")
 	f.String("created-by", "", "Creator user ID, or me for the current account (empty = any)")
+	f.String("label", "", "Comma-separated label names or UUIDs; issues carrying any of them (a name needs --team)")
 	f.String("updated-since", "", "Only issues updated since: RFC3339 (offset optional), date, or relative (now, -1d); empty = no filter")
 	return cmd
 }
@@ -59,14 +64,28 @@ everything-cli linear issue list --assignee me --updated-since -1d --format json
 // listFilter composes the list flags into one server-side filter. Values are
 // parsed and resolved before the issue service is dialed so a bad value
 // fails fast.
-func listFilter(cmd *cobra.Command, viewerSvc service.Dialer[service.ViewerService]) (service.IssueFilter, error) {
+func listFilter(cmd *cobra.Command, viewerSvc service.Dialer[service.ViewerService], newLabel service.Dialer[service.LabelService]) (service.IssueFilter, error) {
 	f := cmd.Flags()
 	teamID, _ := f.GetString("team")
 	assignee, _ := f.GetString("assignee")
 	createdBy, _ := f.GetString("created-by")
+	labelValue, _ := f.GetString("label")
 	updatedSinceRaw, _ := f.GetString("updated-since")
 
 	filter := service.IssueFilter{TeamID: teamID}
+
+	if labelValue != "" {
+		// Label names resolve against one team's labels; fail fast with a
+		// naming error instead of querying a blank team id.
+		if labelLookupRequired(labelValue) && teamID == "" {
+			return service.IssueFilter{}, fmt.Errorf("--label by name needs --team")
+		}
+		ids, err := resolveLabelIDs(cmd.Context(), newLabel, func() (string, error) { return teamID, nil }, labelValue)
+		if err != nil {
+			return service.IssueFilter{}, err
+		}
+		filter.LabelIDs = ids
+	}
 
 	if updatedSinceRaw != "" {
 		updatedSince, err := dates.ParseWindowTime(updatedSinceRaw, nowFunc())
